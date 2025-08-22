@@ -1,5 +1,13 @@
 import './style.css'
 
+const CONFIG = {
+  OLLAMA_BASE_URL: import.meta.env.VITE_OLLAMA_URL || 'http://localhost:11434',
+  DEFAULT_MODEL: import.meta.env.VITE_DEFAULT_MODEL || 'llama2:7b',
+  REQUEST_TIMEOUT: parseInt(import.meta.env.VITE_REQUEST_TIMEOUT) || 30000,
+  APP_NAME: import.meta.env.VITE_APP_NAME || 'D&D 5e Character Generator',
+  APP_VERSION: import.meta.env.VITE_APP_VERSION || '1.0.0'
+}
+
 const races = [
   'Human', 'Elf', 'Dwarf', 'Halfling', 'Dragonborn', 'Gnome', 
   'Half-Elf', 'Half-Orc', 'Tiefling'
@@ -22,7 +30,7 @@ let availableModels = []
 document.querySelector('#app').innerHTML = `
   <div class="container">
     <header>
-      <h1>D&D 5e Character Generator</h1>
+      <h1>${CONFIG.APP_NAME}</h1>
       <p>Generate your D&D character with AI assistance</p>
     </header>
     
@@ -78,7 +86,7 @@ document.querySelector('#app').innerHTML = `
 
 async function fetchAvailableModels() {
   try {
-    const response = await fetch('http://localhost:11434/api/tags', {
+    const response = await fetch(`${CONFIG.OLLAMA_BASE_URL}/api/tags`, {
       method: 'GET',
       headers: {
         'Content-Type': 'application/json',
@@ -93,7 +101,7 @@ async function fetchAvailableModels() {
     return data.models.map(model => model.name)
   } catch (error) {
     console.error('Error fetching models:', error)
-    return ['llama2:7b'] // fallback to default
+    return [CONFIG.DEFAULT_MODEL] // fallback to configured default
   }
 }
 
@@ -117,8 +125,10 @@ Please provide:
 
 Format the response as a clean, readable character sheet. Use proper D&D 5e rules and be specific with numbers and details.`
 
+  const startTime = performance.now()
+  
   try {
-    const response = await fetch('http://localhost:11434/api/generate', {
+    const response = await fetch(`${CONFIG.OLLAMA_BASE_URL}/api/generate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -135,7 +145,21 @@ Format the response as a clean, readable character sheet. Use proper D&D 5e rule
     }
 
     const data = await response.json()
-    return data.response
+    const endTime = performance.now()
+    
+    const generationTime = (endTime - startTime) / 1000 // Convert to seconds
+    const tokensGenerated = data.eval_count || 0
+    const tokensPerSecond = tokensGenerated > 0 ? (tokensGenerated / generationTime).toFixed(1) : 0
+    
+    return {
+      content: data.response,
+      metrics: {
+        generationTime: generationTime.toFixed(2),
+        tokensGenerated,
+        tokensPerSecond,
+        model: model
+      }
+    }
   } catch (error) {
     console.error('Error generating character:', error)
     throw error
@@ -148,10 +172,38 @@ function showLoading() {
   document.getElementById('loading').classList.remove('hidden')
 }
 
-function showCharacterSheet(characterData) {
+function showCharacterSheet(characterResult) {
   document.getElementById('loading').classList.add('hidden')
   document.getElementById('character-sheet').classList.remove('hidden')
-  document.getElementById('character-content').innerHTML = `<pre>${characterData}</pre>`
+  
+  const metricsHtml = characterResult.metrics ? `
+    <div class="performance-metrics">
+      <h3>Performance Metrics</h3>
+      <div class="metrics-grid">
+        <div class="metric">
+          <span class="metric-label">Generation Time:</span>
+          <span class="metric-value">${characterResult.metrics.generationTime}s</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Tokens Generated:</span>
+          <span class="metric-value">${characterResult.metrics.tokensGenerated}</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Speed:</span>
+          <span class="metric-value">${characterResult.metrics.tokensPerSecond} tokens/s</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Model:</span>
+          <span class="metric-value">${characterResult.metrics.model}</span>
+        </div>
+      </div>
+    </div>
+  ` : ''
+  
+  document.getElementById('character-content').innerHTML = `
+    <pre>${characterResult.content || characterResult}</pre>
+    ${metricsHtml}
+  `
 }
 
 function showForm() {
@@ -165,7 +217,7 @@ function showError(message) {
     <div class="error">
       <h3>Error</h3>
       <p>${message}</p>
-      <p>Make sure Ollama is running on localhost:11434 with a model like llama3.1 installed.</p>
+      <p>Make sure Ollama is running on ${CONFIG.OLLAMA_BASE_URL} with a model installed.</p>
     </div>
   `
   document.getElementById('character-sheet').classList.remove('hidden')
@@ -183,9 +235,9 @@ document.getElementById('character-form').addEventListener('submit', async (e) =
   showLoading()
   
   try {
-    const characterData = await generateCharacter(race, characterClass, alignment, model)
-    currentCharacter = { race, characterClass, alignment, model, data: characterData }
-    showCharacterSheet(characterData)
+    const characterResult = await generateCharacter(race, characterClass, alignment, model)
+    currentCharacter = { race, characterClass, alignment, model, data: characterResult }
+    showCharacterSheet(characterResult)
   } catch (error) {
     showError(error.message)
   }
