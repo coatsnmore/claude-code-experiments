@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rm:*)",
+      "mcp__hubitat__list_devices",
+      "mcp__hubitat__control_device"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
